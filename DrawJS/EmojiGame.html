@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Emoji Word Explorer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .gradient-bg {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        }
+        .bounce-in {
+            animation: bounceIn 0.8s cubic-bezier(0.68, -0.55, 0.265, 1.55);
+        }
+        @keyframes bounceIn {
+            0% { transform: scale(0.3); opacity: 0; }
+            50% { transform: scale(1.05); }
+            70% { transform: scale(0.9); }
+            100% { transform: scale(1); opacity: 1; }
+        }
+    </style>
+</head>
+<body class="bg-slate-50 min-h-screen flex flex-col items-center p-4 font-sans text-slate-800">
+
+    <div class="max-w-md w-full mt-8 bg-white rounded-3xl shadow-xl overflow-hidden border-4 border-indigo-100">
+        <div class="gradient-bg p-6 text-white text-center">
+            <h1 class="text-3xl font-bold tracking-tight">Emoji Puzzles! 🧩</h1>
+            <p class="text-indigo-100 mt-1 italic">Read the sentence and guess the word!</p>
+        </div>
+
+        <div id="game-container" class="p-8 space-y-8">
+            <!-- Loading State -->
+            <div id="loading" class="hidden flex flex-col items-center py-10 space-y-4">
+                <div class="animate-spin rounded-full h-12 w-12 border-b-4 border-indigo-600"></div>
+                <p class="text-slate-500 font-medium">Gemini is thinking...</p>
+            </div>
+
+            <!-- Puzzle Display -->
+            <div id="puzzle-content" class="space-y-6">
+                <div class="text-center">
+                    <div id="emoji-sentence" class="text-3xl font-bold leading-relaxed mb-6 bounce-in px-2 text-indigo-900">
+                        I use my 🏮 to see in the dark!
+                    </div>
+                    <div id="clue-list" class="text-left bg-indigo-50 p-4 rounded-2xl border border-indigo-100 space-y-2">
+                        <!-- Clues injected here -->
+                    </div>
+                </div>
+
+                <div class="space-y-4">
+                    <input type="text" id="answer-input" placeholder="Type your answer here..." 
+                        class="w-full px-6 py-4 rounded-2xl border-2 border-slate-200 focus:border-indigo-500 focus:ring-4 focus:ring-indigo-100 outline-none text-center text-xl font-bold uppercase tracking-widest transition-all">
+                    
+                    <button id="submit-btn" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold py-4 rounded-2xl shadow-lg shadow-indigo-200 transition-all active:scale-95 text-lg">
+                        Check Answer!
+                    </button>
+                </div>
+            </div>
+
+            <!-- New Puzzle Controls -->
+            <div class="pt-4 border-t border-slate-100 space-y-3">
+                <p class="text-xs text-center text-slate-400 font-semibold uppercase tracking-wider">New Challenge</p>
+                <div class="flex gap-2">
+                    <input type="text" id="new-word-input" placeholder="Enter a word (e.g. apple)" 
+                        class="flex-1 px-4 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300">
+                    <button id="generate-btn" class="bg-emerald-500 hover:bg-emerald-600 text-white px-4 py-2 rounded-xl font-bold text-sm transition-colors">
+                        Generate
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Feedback Modal -->
+        <div id="feedback-modal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+            <div class="bg-white rounded-3xl p-8 max-w-xs w-full text-center space-y-4 shadow-2xl">
+                <div id="feedback-icon" class="text-6xl">🎉</div>
+                <h2 id="feedback-title" class="text-2xl font-bold">Great Job!</h2>
+                <p id="feedback-text" class="text-slate-600">You figured it out!</p>
+                <button id="close-modal" class="w-full bg-indigo-600 text-white font-bold py-3 rounded-xl">Next Word</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const apiKey = "AIzaSyBFWqt1LSNiP9q6z4CvocMqVHubMutFwJo"; // Provided by environment
+        const GEMINI_MODEL_NAME = "gemini-3-flash-preview";
+        let currentWord = "";
+        
+        // Initial setup
+        const initialClues = ["It starts with L.", "You use it to see in the dark.", "It rhymes with 'pattern.'"];
+        const initialSentence = "I use my 🏮 to see in the dark!";
+
+        const elements = {
+            emojiSentence: document.getElementById('emoji-sentence'),
+            clueList: document.getElementById('clue-list'),
+            answerInput: document.getElementById('answer-input'),
+            submitBtn: document.getElementById('submit-btn'),
+            generateBtn: document.getElementById('generate-btn'),
+            newWordInput: document.getElementById('new-word-input'),
+            loading: document.getElementById('loading'),
+            puzzleContent: document.getElementById('puzzle-content'),
+            feedbackModal: document.getElementById('feedback-modal'),
+            feedbackTitle: document.getElementById('feedback-title'),
+            feedbackText: document.getElementById('feedback-text'),
+            feedbackIcon: document.getElementById('feedback-icon'),
+            closeModal: document.getElementById('close-modal')
+        };
+
+        function displayPuzzle(sentence, clues) {
+            elements.emojiSentence.textContent = sentence;
+            elements.clueList.innerHTML = clues.map(clue => 
+                `<p class="text-slate-700 flex items-start"><span class="text-indigo-500 mr-2">•</span>${clue}</p>`
+            ).join('');
+            
+            // Animation trigger
+            elements.emojiSentence.classList.remove('bounce-in');
+            void elements.emojiSentence.offsetWidth; 
+            elements.emojiSentence.classList.add('bounce-in');
+        }
+
+        async function generateNewPuzzle(word) {
+            if (!word) return;
+            
+            elements.loading.classList.remove('hidden');
+            elements.puzzleContent.classList.add('hidden');
+            currentWord = word.trim().toLowerCase();
+
+            const systemPrompt = "You are a teacher creating a 'Sentence + Emoji' puzzle for 1st graders. Return only a JSON object with 'emoji_sentence' (a 5-7 word sentence that describes the word but uses EXACTLY ONE emoji to replace the target word or its primary feature) and 'clues' (an array of 3 simple sentences). The clues should mention the first letter, what it is, and a rhyme.";
+            const userQuery = `Create a puzzle for the word: "${currentWord}"`;
+
+            let retries = 5;
+            let delay = 1000;
+
+            while (retries > 0) {
+                try {
+                    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL_NAME}:generateContent?key=${apiKey}`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            contents: [{ parts: [{ text: userQuery }] }],
+                            systemInstruction: { parts: [{ text: systemPrompt }] },
+                            generationConfig: { 
+                                responseMimeType: "application/json",
+                                responseSchema: {
+                                    type: "OBJECT",
+                                    properties: {
+                                        emoji_sentence: { type: "STRING" },
+                                        clues: { type: "ARRAY", items: { type: "STRING" } }
+                                    }
+                                }
+                            }
+                        })
+                    });
+
+                    if (!response.ok) throw new Error('API request failed');
+
+                    const result = await response.json();
+                    const data = JSON.parse(result.candidates[0].content.parts[0].text);
+                    
+                    displayPuzzle(data.emoji_sentence, data.clues);
+                    elements.answerInput.value = "";
+                    break;
+                } catch (error) {
+                    retries--;
+                    if (retries === 0) {
+                        alert("Could not load puzzle. Please try again later.");
+                    } else {
+                        await new Promise(r => setTimeout(r, delay));
+                        delay *= 2;
+                    }
+                }
+            }
+
+            elements.loading.classList.add('hidden');
+            elements.puzzleContent.classList.remove('hidden');
+        }
+
+        function checkAnswer() {
+            const userGuess = elements.answerInput.value.trim().toLowerCase();
+            if (userGuess === currentWord) {
+                showFeedback(true);
+            } else {
+                showFeedback(false);
+            }
+        }
+
+        function showFeedback(isCorrect) {
+            elements.feedbackModal.classList.remove('hidden');
+            if (isCorrect) {
+                elements.feedbackIcon.textContent = "🌟";
+                elements.feedbackTitle.textContent = "Excellent!";
+                elements.feedbackText.textContent = `Yes, the word is ${currentWord.toUpperCase()}!`;
+                elements.closeModal.textContent = "New Game";
+            } else {
+                elements.feedbackIcon.textContent = "🧐";
+                elements.feedbackTitle.textContent = "Not Quite!";
+                elements.feedbackText.textContent = "Keep looking at the clues and try again.";
+                elements.closeModal.textContent = "Try Again";
+            }
+        }
+
+        // Event Listeners
+        elements.submitBtn.addEventListener('click', checkAnswer);
+        elements.answerInput.addEventListener('keypress', (e) => { if (e.key === 'Enter') checkAnswer(); });
+        elements.generateBtn.addEventListener('click', () => generateNewPuzzle(elements.newWordInput.value));
+        elements.closeModal.addEventListener('click', () => {
+            elements.feedbackModal.classList.add('hidden');
+            if (elements.feedbackIcon.textContent === "🌟") {
+                elements.newWordInput.value = "";
+                elements.answerInput.value = "";
+            }
+        });
+
+        window.onload = () => {
+            displayPuzzle(initialSentence, initialClues);
+        };
+    </script>
+</body>
+</html>

@@ -1,0 +1,29 @@
+
+{
+  "objects": [
+    "The lighter makes a small flame.",
+    "The lantern helps us see at night.",
+    "I drink water from my bottle.",
+    "I put sand in my yellow bucket.",
+    "I put on my hat to go outside."
+  ],
+  "furniture": [
+    "I eat my snack at the table.",
+    "I sit on my favorite chair.",
+    "The fan blows cool air on me.",
+    "The clock tells us it is time to play."
+  ],
+  "verbs": [
+    "I can clap my hands loudly.",
+    "I like to climb on the playground.",
+    "I see the birds fly in the sky.",
+    "I can throw the red ball to you.",
+    "The baby can crawl on the floor."
+  ],
+  "sport": [
+    "I can swim like a fish.",
+    "I hit the ball with my racket.",
+    "I can jump up very high.",
+    "I like to run fast in the grass."
+  ]
+}

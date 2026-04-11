@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Word Scramble Adventure</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Fredoka+One&family=Quicksand:wght@500;700&display=swap');
+
+        body {
+            font-family: 'Quicksand', sans-serif;
+            background: linear-gradient(135deg, #FFDEE9 0%, #B5FFFC 100%);
+            min-height: 100vh;
+            overflow-x: hidden;
+        }
+
+        h1 {
+            font-family: 'Fredoka One', cursive;
+        }
+
+        .word-card {
+            cursor: grab;
+            transition: transform 0.2s, box-shadow 0.2s;
+            user-select: none;
+            touch-action: none;
+        }
+
+        .word-card:active {
+            cursor: grabbing;
+            transform: scale(1.1) rotate(2deg);
+            z-index: 50;
+        }
+
+        .drop-zone {
+            min-height: 120px;
+            transition: background-color 0.3s;
+        }
+
+        .success-animate {
+            animation: bounce 0.8s infinite;
+        }
+
+        @keyframes bounce {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-20px); }
+        }
+
+        .confetti {
+            position: fixed;
+            width: 10px;
+            height: 10px;
+            background-color: #f00;
+            z-index: 1000;
+            pointer-events: none;
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8 flex flex-col items-center">
+
+    <div class="max-w-3xl w-full bg-white/80 backdrop-blur-md rounded-3xl shadow-2xl p-6 md:p-10 border-4 border-white">
+        <header class="text-center mb-8">
+            <h1 class="text-4xl md:text-5xl text-pink-500 mb-2 drop-shadow-sm">Word Scramble!</h1>
+            <p class="text-gray-600 font-bold">Enter a word to get a fun sentence to solve.</p>
+        </header>
+
+        <!-- Input Section -->
+        <div class="flex flex-col md:flex-row gap-4 mb-10">
+            <input type="text" id="wordInput" placeholder="Type a word (e.g. Cat, Apple)" 
+                class="flex-1 px-6 py-4 rounded-full border-4 border-blue-200 focus:border-blue-400 outline-none text-xl font-bold text-blue-600 shadow-inner">
+            <button id="generateBtn" 
+                class="bg-yellow-400 hover:bg-yellow-500 text-white font-black py-4 px-8 rounded-full text-xl shadow-lg transform active:scale-95 transition-all">
+                PLAY!
+            </button>
+        </div>
+
+        <!-- Loading State -->
+        <div id="loading" class="hidden text-center py-10">
+            <div class="inline-block animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-pink-500"></div>
+            <p class="mt-4 text-pink-500 font-bold">Gemini is thinking of a sentence...</p>
+        </div>
+
+        <!-- Game Board -->
+        <div id="gameBoard" class="hidden">
+            <p class="text-center text-gray-500 mb-4 font-bold uppercase tracking-widest">Unscramble the words:</p>
+            
+            <div id="dropZone" class="drop-zone flex flex-wrap justify-center gap-4 p-6 bg-blue-50/50 rounded-2xl border-4 border-dashed border-blue-200 mb-8">
+                <!-- Scrambled words will appear here -->
+            </div>
+
+            <div class="flex justify-center gap-4">
+                <button id="checkBtn" class="bg-green-500 hover:bg-green-600 text-white font-black py-3 px-10 rounded-full text-xl shadow-lg transform active:scale-95 transition-all">
+                    CHECK MY ANSWER
+                </button>
+            </div>
+        </div>
+
+        <!-- Feedback UI -->
+        <div id="feedback" class="hidden fixed inset-0 flex items-center justify-center z-50 bg-black/40 backdrop-blur-sm p-4">
+            <div class="bg-white rounded-3xl p-8 text-center shadow-2xl max-w-sm w-full transform transition-all scale-110 border-8 border-green-400">
+                <div class="text-6xl mb-4">🌟</div>
+                <h2 class="text-3xl font-black text-green-600 mb-2">AMAZING!</h2>
+                <p id="correctSentenceText" class="text-xl text-gray-700 font-bold mb-6 italic"></p>
+                <button id="nextBtn" class="bg-pink-500 hover:bg-pink-600 text-white font-black py-3 px-8 rounded-full text-xl w-full">
+                    PLAY AGAIN
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const apiKey = ""; // Provided by environment
+        const wordInput = document.getElementById('wordInput');
+        const generateBtn = document.getElementById('generateBtn');
+        const loading = document.getElementById('loading');
+        const gameBoard = document.getElementById('gameBoard');
+        const dropZone = document.getElementById('dropZone');
+        const checkBtn = document.getElementById('checkBtn');
+        const feedback = document.getElementById('feedback');
+        const nextBtn = document.getElementById('nextBtn');
+        const correctSentenceTextDisplay = document.getElementById('correctSentenceText');
+
+        let currentSentence = "";
+        let originalWords = [];
+        let draggedElement = null;
+
+        // Audio setup (using Web Audio API oscillators for "Success")
+        const playSuccessSound = () => {
+            const ctx = new (window.AudioContext || window.webkitAudioContext)();
+            const notes = [523.25, 659.25, 783.99, 1046.50]; // C5, E5, G5, C6
+            notes.forEach((freq, i) => {
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(freq, ctx.currentTime + (i * 0.1));
+                gain.gain.setValueAtTime(0.1, ctx.currentTime + (i * 0.1));
+                gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + (i * 0.1) + 0.4);
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.start(ctx.currentTime + (i * 0.1));
+                osc.stop(ctx.currentTime + (i * 0.1) + 0.5);
+            });
+        };
+
+        const fetchSentence = async (retryCount = 0) => {
+            const word = wordInput.value.trim() || "dog";
+            const systemPrompt = "You are a teacher for 1st graders. Create a simple 4-6 word sentence using 1st-grade vocabulary that includes the provided word. Respond ONLY with a JSON object: {\"sentence\": \"the full sentence\"}";
+            const userQuery = `Create a sentence for the word: ${word}`;
+
+            try {
+                const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        contents: [{ parts: [{ text: userQuery }] }],
+                        systemInstruction: { parts: [{ text: systemPrompt }] },
+                        generationConfig: { responseMimeType: "application/json" }
+                    })
+                });
+
+                if (!response.ok) throw new Error('API request failed');
+
+                const data = await response.json();
+                const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+                const result = JSON.parse(text);
+                return result.sentence.replace(/[.!?]$/, ""); // Strip trailing punctuation for easier matching
+            } catch (error) {
+                if (retryCount < 5) {
+                    const delay = Math.pow(2, retryCount) * 1000;
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                    return fetchSentence(retryCount + 1);
+                }
+                throw error;
+            }
+        };
+
+        const createWordCard = (word) => {
+            const el = document.createElement('div');
+            el.className = "word-card bg-white border-4 border-yellow-300 rounded-2xl px-6 py-3 text-2xl font-black text-blue-600 shadow-md transform transition-transform";
+            el.textContent = word;
+            el.draggable = true;
+
+            el.addEventListener('dragstart', (e) => {
+                draggedElement = el;
+                el.classList.add('opacity-50');
+            });
+
+            el.addEventListener('dragend', () => {
+                draggedElement = null;
+                el.classList.remove('opacity-50');
+                const cards = [...dropZone.querySelectorAll('.word-card')];
+                cards.forEach(c => c.style.transform = '');
+            });
+
+            return el;
+        };
+
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            const afterElement = getDragAfterElement(dropZone, e.clientX);
+            if (afterElement == null) {
+                dropZone.appendChild(draggedElement);
+            } else {
+                dropZone.insertBefore(draggedElement, afterElement);
+            }
+        });
+
+        // Touch support for mobile dragging
+        dropZone.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            const touch = e.touches[0];
+            const element = document.elementFromPoint(touch.clientX, touch.clientY);
+            if (element && element.closest('.word-card') && draggedElement) {
+                const card = element.closest('.word-card');
+                const rect = card.getBoundingClientRect();
+                const midpoint = rect.left + rect.width / 2;
+                if (touch.clientX < midpoint) {
+                    dropZone.insertBefore(draggedElement, card);
+                } else {
+                    dropZone.insertBefore(draggedElement, card.nextSibling);
+                }
+            }
+        }, { passive: false });
+
+        function getDragAfterElement(container, x) {
+            const draggableElements = [...container.querySelectorAll('.word-card:not(.opacity-50)')];
+
+            return draggableElements.reduce((closest, child) => {
+                const box = child.getBoundingClientRect();
+                const offset = x - box.left - box.width / 2;
+                if (offset < 0 && offset > closest.offset) {
+                    return { offset: offset, element: child };
+                } else {
+                    return closest;
+                }
+            }, { offset: Number.NEGATIVE_INFINITY }).element;
+        }
+
+        const setupGame = async () => {
+            if (!wordInput.value.trim()) return;
+
+            loading.classList.remove('hidden');
+            gameBoard.classList.add('hidden');
+            feedback.classList.add('hidden');
+
+            try {
+                const sentence = await fetchSentence();
+                currentSentence = sentence;
+                originalWords = sentence.split(/\s+/);
+                
+                // Scramble
+                const scrambled = [...originalWords].sort(() => Math.random() - 0.5);
+                
+                dropZone.innerHTML = '';
+                scrambled.forEach(word => {
+                    dropZone.appendChild(createWordCard(word));
+                });
+
+                loading.classList.add('hidden');
+                gameBoard.classList.remove('hidden');
+            } catch (error) {
+                loading.classList.add('hidden');
+                alert("Oh no! The brain farted. Try again!");
+            }
+        };
+
+        const createConfetti = () => {
+            for (let i = 0; i < 50; i++) {
+                const confetti = document.createElement('div');
+                confetti.className = 'confetti';
+                confetti.style.left = Math.random() * 100 + 'vw';
+                confetti.style.backgroundColor = `hsl(${Math.random() * 360}, 100%, 50%)`;
+                confetti.style.top = '-20px';
+                confetti.style.transform = `rotate(${Math.random() * 360}deg)`;
+                document.body.appendChild(confetti);
+
+                const animation = confetti.animate([
+                    { top: '-20px', opacity: 1 },
+                    { top: '100vh', opacity: 0, transform: `rotate(${Math.random() * 720}deg)` }
+                ], {
+                    duration: 2000 + Math.random() * 3000,
+                    easing: 'cubic-bezier(0, .9, .6, 1)'
+                });
+
+                animation.onfinish = () => confetti.remove();
+            }
+        };
+
+        const checkAnswer = () => {
+            const currentOrder = [...dropZone.querySelectorAll('.word-card')].map(el => el.textContent);
+            const playerSentence = currentOrder.join(' ').toLowerCase().trim();
+            const targetSentence = currentSentence.toLowerCase().trim();
+
+            if (playerSentence === targetSentence) {
+                playSuccessSound();
+                createConfetti();
+                correctSentenceTextDisplay.textContent = `"${currentSentence}."`;
+                feedback.classList.remove('hidden');
+            } else {
+                // Shake animation for feedback
+                dropZone.animate([
+                    { transform: 'translateX(-10px)' },
+                    { transform: 'translateX(10px)' },
+                    { transform: 'translateX(-10px)' },
+                    { transform: 'translateX(0)' }
+                ], { duration: 300 });
+                
+                // Flash the check button red
+                checkBtn.classList.replace('bg-green-500', 'bg-red-500');
+                setTimeout(() => checkBtn.classList.replace('bg-red-500', 'bg-green-500'), 500);
+            }
+        };
+
+        generateBtn.addEventListener('click', setupGame);
+        checkBtn.addEventListener('click', checkAnswer);
+        nextBtn.addEventListener('click', () => {
+            wordInput.value = '';
+            feedback.classList.add('hidden');
+            gameBoard.classList.add('hidden');
+        });
+
+        wordInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') setupGame();
+        });
+    </script>
+</body>
+</html>

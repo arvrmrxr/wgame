@@ -1,0 +1,6 @@
+{
+    "Select":[],
+    "objects":["lighter","parrot","bucket","hat"],
+    "verbs":["clap", "climb", "fly", "throw","swim" ]
+    
+}
